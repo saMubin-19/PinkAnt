@@ -1,0 +1,1 @@
+"""PinkAnt backend application package."""

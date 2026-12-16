@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@theme {
+  --color-pinkant-warm-ivory: #f7f4f0;
+  --color-pinkant-charcoal: #292525;
+  --color-pinkant-dusty-rose: #d8a5ae;
+  --color-pinkant-deep-burgundy: #783f4b;
+  --color-pinkant-muted-gold: #b59a78;
+}
+
+:root {
+  font-family: Arial, Helvetica, sans-serif;
+  color: #292525;
+  background: #f7f4f0;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+}

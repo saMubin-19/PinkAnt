@@ -1,0 +1,28 @@
+# Local environment files; keep the example template tracked.
+.env
+.env.*
+!.env.example
+
+# Frontend dependencies and build output.
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Python virtual environments, bytecode, and test/tool caches.
+**/.venv/
+**/venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Logs and local editor/OS files.
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
