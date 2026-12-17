@@ -1,11 +1,40 @@
-"""Top-level API routes for the foundation checkpoint."""
+"""Top-level API routes for PinkAnt."""
+
+import logging
 
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+
+from app.db.session import DatabaseConfigurationError, check_database_connection
 
 api_router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
-@api_router.get("/health", tags=["operations"])
-def health_check() -> dict[str, str]:
-    """Report that the API process is responding; no database check is performed."""
-    return {"status": "ok", "service": "pinkant-api"}
+@api_router.get("/health", tags=["operations"], response_model=None)
+def health_check() -> dict[str, str] | JSONResponse:
+    """Report API and database readiness without exposing connection details."""
+    try:
+        check_database_connection()
+    except DatabaseConfigurationError as exc:
+        logger.error("Database configuration error: %s", exc)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unhealthy",
+                "service": "pinkant-api",
+                "database": "unavailable",
+            },
+        )
+    except Exception as exc:
+        logger.warning("Database health check failed (%s)", type(exc).__name__)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unhealthy",
+                "service": "pinkant-api",
+                "database": "unavailable",
+            },
+        )
+
+    return {"status": "ok", "service": "pinkant-api", "database": "ok"}

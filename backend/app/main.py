@@ -1,14 +1,32 @@
-"""FastAPI application entry point for the foundation checkpoint."""
+"""FastAPI application entry point."""
+
+from contextlib import asynccontextmanager
+import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.requests import Request
 
 from app.api.router import api_router
 from app.core.config import get_settings
+from app.db.session import DatabaseConfigurationError, dispose_engine
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Release pooled database connections when the API process shuts down."""
+    try:
+        yield
+    finally:
+        dispose_engine()
+
+
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -17,3 +35,29 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(api_router, prefix=settings.api_v1_prefix)
+
+
+@app.exception_handler(DatabaseConfigurationError)
+async def database_configuration_error_handler(
+    _: Request,
+    exc: DatabaseConfigurationError,
+) -> JSONResponse:
+    """Return a sanitized service error while logging the safe configuration reason."""
+    logger.error("Database configuration error: %s", exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database service is unavailable."},
+    )
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_operation_error_handler(
+    _: Request,
+    exc: SQLAlchemyError,
+) -> JSONResponse:
+    """Keep SQL/driver diagnostics out of client responses and logs."""
+    logger.error("Database operation failed (%s)", type(exc).__name__)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database service is unavailable."},
+    )

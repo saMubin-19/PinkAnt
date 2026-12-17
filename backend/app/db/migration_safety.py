@@ -42,3 +42,8 @@ def _validate_database_url(database_url: str, *, purpose: str) -> str:
 def validate_migration_database_url(database_url: str) -> str:
     """Reject Alembic URLs outside PinkAnt's approved database and driver."""
     return _validate_database_url(database_url, purpose="Alembic migration")
+
+
+def validate_application_database_url(database_url: str) -> str:
+    """Validate the application URL against the same migration target guard."""
+    return _validate_database_url(database_url, purpose="application database connection")
