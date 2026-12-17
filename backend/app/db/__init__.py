@@ -1,1 +1,5 @@
-"""Database integration will be added in a later checkpoint."""
+"""Database metadata exports; importing this package creates no engine or connection."""
+
+from app.models import Base
+
+__all__ = ["Base"]

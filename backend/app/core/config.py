@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     app_name: str = "PinkAnt API"
     environment: Literal["development", "test", "production"] = "development"
     api_v1_prefix: str = "/api/v1"
+    database_url: SecretStr | None = None
     cors_origins: list[str] = ["http://localhost:5173"]
 
     @field_validator("cors_origins")
