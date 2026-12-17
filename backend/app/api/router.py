@@ -5,10 +5,12 @@ import logging
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from app.api.auth import router as auth_router
 from app.db.session import DatabaseConfigurationError, check_database_connection
 
 api_router = APIRouter()
 logger = logging.getLogger(__name__)
+api_router.include_router(auth_router)
 
 
 @api_router.get("/health", tags=["operations"], response_model=None)

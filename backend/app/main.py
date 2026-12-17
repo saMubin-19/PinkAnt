@@ -11,6 +11,7 @@ from starlette.requests import Request
 
 from app.api.router import api_router
 from app.core.config import get_settings
+from app.core.security import JWTConfigurationError
 from app.db.session import DatabaseConfigurationError, dispose_engine
 
 logger = logging.getLogger(__name__)
@@ -31,8 +32,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=False,
-    allow_methods=["GET"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 
@@ -60,4 +61,17 @@ async def database_operation_error_handler(
     return JSONResponse(
         status_code=503,
         content={"detail": "Database service is unavailable."},
+    )
+
+
+@app.exception_handler(JWTConfigurationError)
+async def jwt_configuration_error_handler(
+    _: Request,
+    exc: JWTConfigurationError,
+) -> JSONResponse:
+    """Report missing signing configuration without exposing a key or token."""
+    logger.error("JWT configuration error: %s", exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Authentication service is not configured."},
     )

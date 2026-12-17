@@ -4,14 +4,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
-    """Non-secret runtime configuration for the API scaffold."""
+    """Environment-backed runtime settings; secrets use Pydantic SecretStr."""
 
     model_config = SettingsConfigDict(
         env_prefix="PINKANT_",
@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     api_v1_prefix: str = "/api/v1"
     database_url: SecretStr | None = None
+    jwt_secret_key: SecretStr | None = None
+    access_token_expire_minutes: int = Field(default=15, gt=0, le=1440)
     cors_origins: list[str] = ["http://localhost:5173"]
 
     @field_validator("cors_origins")
