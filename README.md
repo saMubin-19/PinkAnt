@@ -4,7 +4,7 @@ PinkAnt is a multi-seller e-commerce marketplace for a university project. The a
 
 ## Current implementation status
 
-Checkpoint 3A PostgreSQL integration and initial schema application are recorded as complete. Checkpoint 3B implements the backend authentication and authorization foundation. Authentication tests use mocked database sessions and do not connect to PostgreSQL. The repository contains:
+Checkpoints 3A–3E cover PostgreSQL integration, authentication, catalog and seller administration, customer carts, and checkout/order management. Backend tests use mocked database sessions and do not connect to PostgreSQL. The repository contains:
 
 - Vite + React + TypeScript + Tailwind CSS frontend scaffold.
 - FastAPI backend with a database-backed health endpoint.
@@ -17,13 +17,14 @@ Checkpoint 3A PostgreSQL integration and initial schema application are recorded
 - Public category/product browsing, full-text search, currency-aware filters, seller-owned product and image-metadata management, and inventory updates.
 - Admin-only seller application review and product category management, with seller status history and audit events.
 - Authenticated customer cart retrieval and updates with server-priced totals and one active cart per currency.
+- Customer-owned shipping addresses, multi-seller checkout with server-calculated prices and seller shipping, inventory reservations, idempotency, and customer/seller order APIs.
 - Project documentation and source-control ignore rules.
 
 The initial migration `c2d2a1f9e73b` was applied to `eCommerce_UIU`; the project verification record reports 27 application tables. The separate `eCommerce_UIU_restore_check` database is not used by the application. The application reads the root `.env`, rejects any database name other than `eCommerce_UIU`, and does not connect during module import.
 
-Seller application and category administration endpoints are implemented, but live seller product verification is still pending. The latest read-only baseline attempt failed while establishing the application database connection, before read-only mode or counts could be confirmed. No database records were changed, and the existing database state must not be inferred from that failed attempt.
+Public category and product catalog requests were previously verified against PostgreSQL. Live seller product creation remains a separate verification step. This checkpoint does not access the database.
 
-Checkout, payment processing, messaging, reviews, and the Smart Shopping Assistant are not implemented. Cart operations do not reserve inventory; availability and prices must be revalidated at checkout. The health route checks PostgreSQL with `SELECT 1` and returns HTTP 503 with a generic response if the database is unavailable. The application and Alembic require PostgreSQL through Psycopg 3 and reject database names other than `eCommerce_UIU`; Alembic assigns `alembic_version` to `public` and sets the migration transaction's search path to `public`.
+SSLCommerz integration/payment verification, messaging, reviews, and the Smart Shopping Assistant are not implemented. Cart operations do not reserve inventory; checkout revalidates current product prices and available stock before reserving. The health route checks PostgreSQL with `SELECT 1` and returns HTTP 503 with a generic response if the database is unavailable. The application and Alembic require PostgreSQL through Psycopg 3 and reject database names other than `eCommerce_UIU`; Alembic assigns `alembic_version` to `public` and sets the migration transaction's search path to `public`.
 
 ## Requirements
 
@@ -270,6 +271,28 @@ Quantities must be positive and cannot exceed the currently available inventory 
 
 Each cart response includes current server-side product prices, item line totals, subtotal, and total. Cart total equals subtotal because seller-specific shipping is calculated at checkout. BDT and USD amounts are never combined or converted. Existing items that have become unavailable remain visible with `is_available: false` so the customer can remove them; their displayed price uses the current catalog price. These endpoints reuse the existing `carts` and `cart_items` tables and require no migration.
 
+## Checkout and order management API
+
+Checkout and order endpoints require a bearer token. Customer routes require the `customer` role; seller routes require a currently approved seller profile. IDs, ownership, status, prices, totals, and currency are validated by the backend.
+
+| Method | Path | Access and behavior |
+|---|---|---|
+| GET | `/addresses` | Lists only the authenticated customer's saved shipping addresses. |
+| POST | `/addresses` | Creates an owned address; setting it as default serializes changes per customer. |
+| GET | `/checkout/shipping-options?cart_id={id}` | Lists active configured seller shipping methods for sellers represented in the customer's active cart. |
+| POST | `/checkout/preview` | Revalidates cart, products, sellers, inventory, address ownership, and selected shipping methods; returns a non-binding server-priced quote. |
+| POST | `/checkout` | Submits a cart with an address, one method per seller, and an idempotency key; returns the created order or the same order on retry. |
+| GET | `/orders` | Lists only the authenticated customer's order history. |
+| GET | `/orders/{order_id}` | Returns the customer's order, seller suborders, line snapshots, address snapshot, and safe payment-attempt status. |
+| POST | `/orders/{order_id}/cancel` | Cancels only an unpaid pending order whose seller orders remain unfulfilled, releasing reservations atomically. |
+| GET | `/seller/orders` | Lists only suborders owned by the approved seller. |
+| GET | `/seller/orders/{seller_order_id}` | Returns an owned seller suborder; the shipping address is withheld until payment is verified. |
+| PATCH | `/seller/orders/{seller_order_id}/fulfillment` | Records `shipped` or `delivered` transitions for an owned, paid seller order. Shipping requires carrier and tracking details. |
+
+Checkout uses current catalog prices and the selected `seller_shipping_methods` configuration (`base_fee + per_item_fee × quantity`) separately for each seller. It rejects mixed BDT/USD carts; it never converts currency. The checkout transaction locks the customer, active cart and items, products, sellers/categories, inventory in product UUID order, address, and selected shipping methods. It rechecks available stock immediately before incrementing `reserved_quantity`, writes one parent order, one suborder per seller, immutable item and address snapshots, one reservation per item, one initial payment attempt, and status events, then converts the cart and removes its items. The request-scoped SQLAlchemy transaction commits or rolls back the entire operation.
+
+`PINKANT_RESERVATION_TTL_MINUTES` configures reservation expiry and defaults to 20 minutes. A background worker checks once per minute and expires pending unpaid orders, releases reserved stock, and records status events; PostgreSQL row locks with `SKIP LOCKED` let multiple API workers share that work. Payment attempts are recorded as initiated; SSLCommerz is not called and an order is never marked paid by checkout. Seller fulfillment cannot advance until a future verified payment workflow marks the parent paid. Customer cancellation is limited to pending unpaid orders; refunds and post-payment cancellations are not implemented.
+
 ## Authentication and catalog test coverage
 
 From `backend/` with the project virtual environment active:
@@ -280,7 +303,7 @@ python -m compileall -q app migrations tests
 python -m pip check
 ~~~
 
-Backend tests use isolated mocks and do not require PostgreSQL. They cover authentication, administrator seller decisions and category management, catalog search/filter query construction, inventory availability and consistency, seller ownership, publishing rules, image metadata ownership/validation, cart currency separation, pricing, ownership, quantity validation, and route registration. Live seller product verification requires a confirmed approved seller and an active category in `eCommerce_UIU`; do not treat mocked tests or a failed database connection as live verification.
+Backend tests use isolated mocks and do not require PostgreSQL. They cover authentication, administrator seller decisions and category management, catalog search/filter query construction, inventory availability and consistency, seller ownership, publishing rules, image metadata ownership/validation, cart and checkout currency separation, current-price snapshots, multi-seller shipping totals, idempotency, reservations, cancellation, fulfillment aggregation/transitions, and route registration. Live seller product verification requires a confirmed approved seller and an active category in `eCommerce_UIU`; do not treat mocked tests or a failed database connection as live verification.
 
 ## Run backend tests
 

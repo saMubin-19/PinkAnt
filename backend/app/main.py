@@ -1,7 +1,8 @@
 """FastAPI application entry point."""
 
-from contextlib import asynccontextmanager
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +14,7 @@ from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.security import JWTConfigurationError
 from app.db.session import DatabaseConfigurationError, dispose_engine
+from app.services.reservation_worker import run_reservation_expiry_worker
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -20,10 +22,16 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Release pooled database connections when the API process shuts down."""
+    """Run reservation expiry and release pooled connections at shutdown."""
+    worker = asyncio.create_task(run_reservation_expiry_worker())
     try:
         yield
     finally:
+        worker.cancel()
+        try:
+            await worker
+        except asyncio.CancelledError:
+            pass
         dispose_engine()
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)

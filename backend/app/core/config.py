@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     jwt_secret_key: SecretStr | None = None
     access_token_expire_minutes: int = Field(default=15, gt=0, le=1440)
+    reservation_ttl_minutes: int = Field(default=20, gt=0, le=1440)
     product_asset_base_url: str | None = None
 
     @field_validator("cors_origins")
