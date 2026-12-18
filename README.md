@@ -16,13 +16,14 @@ Checkpoint 3A PostgreSQL integration and initial schema application are recorded
 - Argon2id password hashing, JWT access-token issuance and verification, database-backed role checks, customer registration/login, profile endpoints, and pending seller applications.
 - Public category/product browsing, full-text search, currency-aware filters, seller-owned product and image-metadata management, and inventory updates.
 - Admin-only seller application review and product category management, with seller status history and audit events.
+- Authenticated customer cart retrieval and updates with server-priced totals and one active cart per currency.
 - Project documentation and source-control ignore rules.
 
 The initial migration `c2d2a1f9e73b` was applied to `eCommerce_UIU`; the project verification record reports 27 application tables. The separate `eCommerce_UIU_restore_check` database is not used by the application. The application reads the root `.env`, rejects any database name other than `eCommerce_UIU`, and does not connect during module import.
 
 Seller application and category administration endpoints are implemented, but live seller product verification is still pending. The latest read-only baseline attempt failed while establishing the application database connection, before read-only mode or counts could be confirmed. No database records were changed, and the existing database state must not be inferred from that failed attempt.
 
-Checkout, payment processing, messaging, reviews, and the Smart Shopping Assistant are not implemented. The health route checks PostgreSQL with `SELECT 1` and returns HTTP 503 with a generic response if the database is unavailable. The application and Alembic require PostgreSQL through Psycopg 3 and reject database names other than `eCommerce_UIU`; Alembic assigns `alembic_version` to `public` and sets the migration transaction's search path to `public`.
+Checkout, payment processing, messaging, reviews, and the Smart Shopping Assistant are not implemented. Cart operations do not reserve inventory; availability and prices must be revalidated at checkout. The health route checks PostgreSQL with `SELECT 1` and returns HTTP 503 with a generic response if the database is unavailable. The application and Alembic require PostgreSQL through Psycopg 3 and reject database names other than `eCommerce_UIU`; Alembic assigns `alembic_version` to `public` and sets the migration transaction's search path to `public`.
 
 ## Requirements
 
@@ -253,6 +254,22 @@ Example seller product request (the seller ID is intentionally absent):
 
 Image endpoints manage metadata and opaque object-storage keys. The storage provider, binary upload/presigned URL flow, and CDN are external configuration/integration work; this checkpoint does not upload or delete files in object storage. Product removal is archival; the service does not hard-delete products. An administrator must create or activate a category before sellers can use it for a product.
 
+## Shopping cart API
+
+All cart routes require a bearer token for an active account with the `customer` role. The service uses the user ID resolved from that token; callers cannot choose a customer ID, currency, product price, subtotal, or total.
+
+| Method | Path | Access and behavior |
+|---|---|---|
+| GET | `/cart` | Returns the authenticated customer's existing active carts as separate currency entries. Optional `currency=BDT` or `currency=USD` filters the response. A read does not create a cart. |
+| POST | `/cart/items` | Adds a product and quantity. Currency and current price are read from the product. Adding an existing product increments its quantity instead of creating a duplicate. |
+| PATCH | `/cart/items/{item_id}` | Sets the exact quantity for an item in the authenticated customer's active cart. |
+| DELETE | `/cart/items/{item_id}` | Removes one item owned by the authenticated customer. |
+| DELETE | `/cart` | Clears active cart items. Optional `currency` clears one currency cart; omitting it clears both active currency carts. |
+
+Quantities must be positive and cannot exceed the currently available inventory (`stock_on_hand - reserved_quantity`). Adds and quantity changes require an active product, active category, approved seller, and inventory row. The cart and inventory rows are locked during mutations to serialize concurrent operations; cart operations never change `reserved_quantity` or reserve stock. Stock can change after the request commits, so checkout must validate it again.
+
+Each cart response includes current server-side product prices, item line totals, subtotal, and total. Cart total equals subtotal because seller-specific shipping is calculated at checkout. BDT and USD amounts are never combined or converted. Existing items that have become unavailable remain visible with `is_available: false` so the customer can remove them; their displayed price uses the current catalog price. These endpoints reuse the existing `carts` and `cart_items` tables and require no migration.
+
 ## Authentication and catalog test coverage
 
 From `backend/` with the project virtual environment active:
@@ -263,7 +280,7 @@ python -m compileall -q app migrations tests
 python -m pip check
 ~~~
 
-Backend tests use isolated mocks and do not require PostgreSQL. They cover authentication, administrator seller decisions and category management, catalog search/filter query construction, inventory availability and consistency, seller ownership, publishing rules, image metadata ownership/validation, and route registration. Live seller product verification requires a confirmed approved seller and an active category in `eCommerce_UIU`; do not treat mocked tests or a failed database connection as live verification.
+Backend tests use isolated mocks and do not require PostgreSQL. They cover authentication, administrator seller decisions and category management, catalog search/filter query construction, inventory availability and consistency, seller ownership, publishing rules, image metadata ownership/validation, cart currency separation, pricing, ownership, quantity validation, and route registration. Live seller product verification requires a confirmed approved seller and an active category in `eCommerce_UIU`; do not treat mocked tests or a failed database connection as live verification.
 
 ## Run backend tests
 
