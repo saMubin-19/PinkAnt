@@ -1,24 +1,28 @@
 # PinkAnt
 
-PinkAnt is a planned multi-seller e-commerce marketplace for a university project. The approved project direction uses React, TypeScript, Tailwind CSS, FastAPI, PostgreSQL, SQLAlchemy, and Alembic. The Smart Shopping Assistant is planned as a rule-based feature without a paid AI API.
+PinkAnt is a multi-seller e-commerce marketplace for a university project. The approved project direction uses React, TypeScript, Tailwind CSS, FastAPI, PostgreSQL, SQLAlchemy, and Alembic. The Smart Shopping Assistant is planned as a rule-based feature without a paid AI API.
 
 ## Current implementation status
 
-Checkpoint 2 established the approved 27-table database design, SQLAlchemy ORM, and initial Alembic migration. Checkpoint 3A integrates FastAPI with PostgreSQL. Checkpoint 3B implements customer authentication, profile management, seller applications, and database-backed authorization.
-
-This repository contains:
+Checkpoint 3A PostgreSQL integration and initial schema application are recorded as complete. Checkpoint 3B implements the backend authentication and authorization foundation. Authentication tests use mocked database sessions and do not connect to PostgreSQL. The repository contains:
 
 - Vite + React + TypeScript + Tailwind CSS frontend scaffold.
 - FastAPI backend with a database-backed health endpoint.
-- Environment-variable settings that read local secrets from the ignored root .env.
+- Environment-variable settings that read local secrets from the ignored root `.env`.
 - SQLAlchemy 2.x ORM metadata for the approved 27-table database design.
-- A pooled PostgreSQL/Psycopg 3 engine, request-scoped SQLAlchemy sessions, transaction handling, and connection-pool cleanup.
-- Alembic configuration and the initial migration c2d2a1f9e73b (create_initial_pinkant_schema).
-- Database target protection for eCommerce_UIU and deterministic public schema targeting.
+- A cached PostgreSQL/Psycopg 3 engine, request-scoped SQLAlchemy sessions, and connection-pool cleanup.
+- Alembic configuration and initial migration `c2d2a1f9e73b` (`create_initial_pinkant_schema`).
+- Database target protection for `eCommerce_UIU` and deterministic `public` schema targeting.
 - Argon2id password hashing, JWT access-token issuance and verification, database-backed role checks, customer registration/login, profile endpoints, and pending seller applications.
+- Public category/product browsing, full-text search, currency-aware filters, seller-owned product and image-metadata management, and inventory updates.
+- Admin-only seller application review and product category management, with seller status history and audit events.
 - Project documentation and source-control ignore rules.
 
-Product catalog APIs, checkout, payment processing, messaging, reviews, and the Smart Shopping Assistant are outside this checkpoint.
+The initial migration `c2d2a1f9e73b` was applied to `eCommerce_UIU`; the project verification record reports 27 application tables. The separate `eCommerce_UIU_restore_check` database is not used by the application. The application reads the root `.env`, rejects any database name other than `eCommerce_UIU`, and does not connect during module import.
+
+Seller application and category administration endpoints are implemented, but live seller product verification is still pending. The latest read-only baseline attempt failed while establishing the application database connection, before read-only mode or counts could be confirmed. No database records were changed, and the existing database state must not be inferred from that failed attempt.
+
+Checkout, payment processing, messaging, reviews, and the Smart Shopping Assistant are not implemented. The health route checks PostgreSQL with `SELECT 1` and returns HTTP 503 with a generic response if the database is unavailable. The application and Alembic require PostgreSQL through Psycopg 3 and reject database names other than `eCommerce_UIU`; Alembic assigns `alembic_version` to `public` and sets the migration transaction's search path to `public`.
 
 ## Requirements
 
@@ -34,15 +38,17 @@ From the repository root, copy the example file:
 Copy-Item .env.example .env
 ~~~
 
-The backend reads PINKANT-prefixed settings from this root .env file. Set PINKANT_DATABASE_URL only in the ignored .env file or process environment. The expected driver and database are PostgreSQL with Psycopg 3 and eCommerce_UIU. For a local install, use this value shape:
+The backend reads PINKANT-prefixed settings from this root `.env` file. Set `PINKANT_DATABASE_URL` in the ignored `.env` file; do not put it in the tracked example or a `VITE_*` variable. The expected driver and database are PostgreSQL with Psycopg 3 and `eCommerce_UIU`. For a local install, the value has this shape:
 
 ~~~text
 PINKANT_DATABASE_URL=postgresql+psycopg://YOUR_DB_USER:YOUR_URL_ENCODED_PASSWORD@localhost:5432/eCommerce_UIU
 ~~~
 
-Use local credentials in .env and URL-encode special characters in the username or password. Never commit the real URL. Vite reads the public VITE_API_BASE_URL setting from the same root file; VITE_* values are compiled into frontend code and must not contain secrets. The example file contains no credentials.
+Use your local credentials in `.env`, URL-encoding special characters in the username or password. Never commit the real URL. Vite reads the public `VITE_API_BASE_URL` setting from the same root file; `VITE_*` values are compiled into frontend code and must not contain secrets. `.env.example` contains no database URL or real credentials.
 
 Authentication requires `PINKANT_JWT_SECRET_KEY` and optionally accepts `PINKANT_ACCESS_TOKEN_EXPIRE_MINUTES` (default `15`, maximum `1440`). Generate at least 32 random bytes locally, store the result in the ignored root `.env`, and never place it in frontend configuration or tracked files. Replace the safe placeholder in `.env.example` before login can issue tokens. The API fails closed with HTTP 503 when the signing secret is missing or too short.
+
+Product image responses optionally use `PINKANT_PRODUCT_ASSET_BASE_URL`, a trusted absolute HTTP(S) base URL. Production configuration must use HTTPS. The schema stores image object keys and metadata; it does not upload or store binary image files. When the base URL is unset, catalog responses return `image_url: null`.
 
 ## Run the frontend
 
@@ -77,23 +83,13 @@ The health route is:
 
 - GET http://127.0.0.1:8000/api/v1/health
 
-It runs SELECT 1 against the configured database. A healthy response has status: "ok" and database: "ok"; a connection or configuration failure returns HTTP 503 with database: "unavailable" and no connection details. Connection establishment has a five-second timeout.
+It runs `SELECT 1` against the configured database. A healthy response has `status: "ok"` and `database: "ok"`; a connection or configuration failure returns HTTP 503 with `database: "unavailable"` and no connection details. Connection establishment has a five-second timeout.
 
 To check it from PowerShell after starting the backend:
 
 ~~~powershell
 Invoke-RestMethod http://127.0.0.1:8000/api/v1/health
 ~~~
-
-## Database integration tests
-
-From backend/ with the project virtual environment active:
-
-~~~powershell
-python -m unittest discover -s tests -p test_database.py -v
-~~~
-
-These focused tests mock database interactions and do not require PostgreSQL.
 
 ## Authentication API
 
@@ -107,7 +103,7 @@ All paths below are prefixed with `/api/v1`. Registration and login accept JSON 
 | PATCH | `/auth/me` | Requires a bearer token; permits only `display_name` and `phone` changes. |
 | POST | `/auth/register-seller` | Requires an authenticated customer; creates a pending seller profile and its initial status-history row. |
 
-The seller application endpoint is for an existing signed-in customer. It does not grant the `seller` role or permit a caller to set approval fields. Per the approved schema design, an administrator grants the seller role only when an application is approved. Pending applicants cannot pass the reusable approved-seller authorization dependency. This checkpoint does not add a seller approval route; any later approval operation must require the `admin` role and update the profile, status history, role assignment, and audit event in one transaction. Roles are read from the database on each protected request, not from JWT claims.
+The seller application endpoint is for an existing signed-in customer. It does not grant the `seller` role or permit a caller to set approval fields. Per the approved schema design, an administrator grants the seller role only when an application is approved. Pending applicants cannot pass the reusable approved-seller authorization dependency. Admin-only seller decision endpoints update the profile, status history, role assignment, and audit event in one transaction. Roles are read from the database on each protected request, not from JWT claims.
 
 Example registration request shape (replace the placeholders with the user's own values):
 
@@ -161,15 +157,124 @@ COMMIT;
 
 Review the affected-row counts before committing. Roll back if the account is missing, ambiguous, already had the role, or any statement did not affect the expected row. The DBA's existing database authentication remains in pgAdmin/`psql`; this procedure never requests or exposes the account holder's password.
 
-## Authentication tests
+### Administrator operations
 
-From backend/ with the project virtual environment active:
+After the one-time initial admin account has been provisioned, sign in through `/auth/login` and use its bearer token for the admin endpoints below. Authorization resolves the `admin` role from the database on each request. The initial admin provisioning procedure above is the only bootstrap step; seller privileges must be granted through the seller decision endpoint, not by manually assigning a seller role.
 
-~~~powershell
-python -m unittest discover -s tests -p test_auth.py -v
+| Method | Path | Access and behavior |
+|---|---|---|
+| GET | `/admin/seller-applications` | Admin only; lists applications, defaulting to `pending`. Supports `application_status` (`pending`, `approved`, `rejected`, or `suspended`), `page`, and `page_size` (1–100). Returns applicant identity and application details for authorized review. |
+| POST | `/admin/seller-applications/{application_id}/decision` | Admin only; accepts `decision` (`approve` or `reject`) and optional `reason`. Only pending applications can be decided, and an administrator cannot decide their own application. |
+| GET | `/admin/categories` | Admin only; lists active and inactive categories. |
+| POST | `/admin/categories` | Admin only; creates a category. |
+| PATCH | `/admin/categories/{category_id}` | Admin only; updates category fields or activates/deactivates it. Categories are deactivated rather than hard-deleted so product references remain intact. |
+
+Approving an application updates the profile and review fields, inserts a seller status-history event, grants the seller role with the administrator recorded as grantor, and writes an audit event in the request transaction. Rejecting records the status history and audit event without granting the seller role; any stale seller-role membership is removed. If any write fails, the request transaction rolls back. Seller self-approval is rejected. A seller becomes authorized only after the transaction commits and both the approved profile and seller role are present. These operations reuse the approved schema and do not require a migration.
+
+Example decision body:
+
+~~~json
+{
+  "decision": "approve",
+  "reason": "Business information reviewed"
+}
 ~~~
 
-These focused tests use mocked database sessions. They cover password hashing, token validation, registration, login, profile updates, seller applications, role checks, and authentication routes.
+Category creation accepts `name`, `slug`, optional `description`, optional `parent_id`, `is_active`, and `sort_order`. Names and slugs are normalized and validated; parent categories must exist, active categories require active ancestors, and hierarchy cycles are rejected. Category creation and updates write audit events in the same transaction. There is no hard-delete endpoint.
+
+Example category request:
+
+~~~json
+{
+  "name": "Apparel",
+  "slug": "apparel",
+  "description": "Clothing and accessories",
+  "parent_id": null,
+  "is_active": true,
+  "sort_order": 10
+}
+~~~
+
+For a controlled seller-product test, register a dedicated customer through `/auth/register`, authenticate that customer, and submit an application through `/auth/register-seller`. An administrator reviews it through the admin endpoints above; do not assign the seller role manually. The administrator should create or activate an appropriate category, then the approved seller can use their own token with `POST /seller/products`. Use unique test email, SKU, and slug values, and archive test products through the seller endpoint when finished.
+
+## Product catalog API
+
+All paths below are prefixed with `/api/v1`.
+
+| Method | Path | Access and behavior |
+|---|---|---|
+| GET | `/categories` | Public list of active categories, ordered by configured sort order and name. |
+| GET | `/categories/{category_id}` | Public details for one active category. |
+| GET | `/products` | Public paginated active products with search, filtering, sorting, category, images, and availability. |
+| GET | `/products/{product_id}` | Public details only when the product is active, its category is active, its seller is approved, and inventory exists. |
+| POST | `/seller/products` | Approved seller creates a draft product and its inventory record atomically. |
+| GET | `/seller/products` | Approved seller lists only their products; optional `status`, `page`, and `page_size` filters. |
+| GET | `/seller/products/{product_id}` | Approved seller retrieves only their own product. |
+| PATCH | `/seller/products/{product_id}` | Updates category, SKU, slug, name, description, attributes, or price. Currency and seller ownership are immutable here. |
+| PATCH | `/seller/products/{product_id}/status` | Publishes, returns to draft, or archives a product; archived products cannot be republished. |
+| DELETE | `/seller/products/{product_id}` | Removes a product from sale by archiving it, preserving order references. |
+| PATCH | `/seller/products/{product_id}/inventory` | Sets stock on hand; cannot set stock below reserved units. |
+| GET/POST | `/seller/products/{product_id}/images` | Lists or adds image metadata for the seller's product. |
+| PATCH/DELETE | `/seller/products/{product_id}/images/{image_id}` | Updates or removes image metadata belonging to the seller's product. |
+
+Public product query parameters:
+
+- `q`: name/description search using PostgreSQL full-text search.
+- `category_id`: filter by category UUID.
+- `currency`: `BDT` or `USD`.
+- `min_price`, `max_price`: inclusive decimal bounds; a currency is required.
+- `min_rating`: inclusive rating bound from `0` to `5`.
+- `sort`: `relevance`, `price_asc`, `price_desc`, `rating`, or `newest`.
+- `page`: starts at `1`; `page_size`: `1` to `100` (default `24`).
+
+Price sorting also requires `currency`, so the API never compares BDT and USD values or converts between them. Example:
+
+~~~text
+GET /api/v1/products?q=linen%20shirt&currency=BDT&min_price=500.00&max_price=5000.00&sort=price_asc&page=1&page_size=24
+~~~
+
+Seller requests require `Authorization: Bearer <access_token>` and an approved seller account. Product ownership comes from the token's database-resolved user and seller profile; request bodies cannot select a seller ID. New products start as `draft`, and creation writes the product and its one inventory row in the same request transaction. Available quantity is calculated as `stock_on_hand - reserved_quantity`. Public responses expose only a seller's `public_name`, not account details or private product-management fields. Product attributes/descriptions are public catalog content and must not contain confidential information. A non-owned product returns `404`.
+
+Example seller product request (the seller ID is intentionally absent):
+
+~~~json
+{
+  "category_id": "00000000-0000-0000-0000-000000000000",
+  "sku": "linen-shirt-01",
+  "slug": "linen-shirt",
+  "name": "Linen Shirt",
+  "description": "A lightweight woven shirt.",
+  "attributes": {"material": "linen"},
+  "unit_price": "2400.00",
+  "currency": "BDT",
+  "stock_on_hand": 12
+}
+~~~
+
+Image endpoints manage metadata and opaque object-storage keys. The storage provider, binary upload/presigned URL flow, and CDN are external configuration/integration work; this checkpoint does not upload or delete files in object storage. Product removal is archival; the service does not hard-delete products. An administrator must create or activate a category before sellers can use it for a product.
+
+## Authentication and catalog test coverage
+
+From `backend/` with the project virtual environment active:
+
+~~~powershell
+python -m unittest discover -s tests -v
+python -m compileall -q app migrations tests
+python -m pip check
+~~~
+
+Backend tests use isolated mocks and do not require PostgreSQL. They cover authentication, administrator seller decisions and category management, catalog search/filter query construction, inventory availability and consistency, seller ownership, publishing rules, image metadata ownership/validation, and route registration. Live seller product verification requires a confirmed approved seller and an active category in `eCommerce_UIU`; do not treat mocked tests or a failed database connection as live verification.
+
+## Run backend tests
+
+From `backend/` with the project virtual environment active:
+
+~~~powershell
+python -m unittest discover -s tests -v
+python -m pip check
+~~~
+
+The automated tests mock database interactions and do not require PostgreSQL. The separate Checkpoint 3A live database integration was completed outside this unit-test suite.
 
 ## Environment and secrets
 

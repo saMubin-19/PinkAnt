@@ -401,6 +401,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertFalse(options["allow_credentials"])
         self.assertIn("POST", options["allow_methods"])
         self.assertIn("PATCH", options["allow_methods"])
+        self.assertIn("DELETE", options["allow_methods"])
         self.assertIn("Authorization", options["allow_headers"])
 
     def test_registration_response_excludes_password_hash(self) -> None:
