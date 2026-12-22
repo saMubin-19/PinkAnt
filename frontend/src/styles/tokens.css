@@ -1,0 +1,122 @@
+@theme {
+  --color-pinkant-warm-ivory: #f7f4f0;
+  --color-pinkant-charcoal: #292525;
+  --color-pinkant-dusty-rose: #d8a5ae;
+  --color-pinkant-deep-burgundy: #783f4b;
+  --color-pinkant-muted-gold: #b59a78;
+  --font-pinkant-display: Georgia, "Times New Roman", serif;
+  --font-pinkant-body: "Aptos", "Segoe UI", Arial, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  --pa-paper: #f7f4f0;
+  --pa-paper-light: #fffdfa;
+  --pa-ink: #292525;
+  --pa-ink-muted: rgb(41 37 37 / 72%);
+  --pa-rose: #d8a5ae;
+  --pa-rose-wash: rgb(216 165 174 / 17%);
+  --pa-burgundy: #783f4b;
+  --pa-gold: #b59a78;
+  --pa-gold-wash: rgb(181 154 120 / 10%);
+  --pa-seller-wash: rgb(181 154 120 / 7%);
+  --pa-admin-wash: rgb(120 63 75 / 5%);
+  --pa-border: rgb(41 37 37 / 12%);
+  --pa-border-strong: rgb(41 37 37 / 30%);
+  --pa-background-canvas: var(--pa-paper);
+  --pa-background-surface: var(--pa-paper-light);
+  --pa-text-primary: var(--pa-ink);
+  --pa-text-muted: var(--pa-ink-muted);
+  --pa-border-subtle: var(--pa-border);
+  --pa-accent-primary: var(--pa-burgundy);
+  --pa-accent-secondary: var(--pa-rose);
+  --pa-button-primary-background: var(--pa-ink);
+  --pa-button-primary-text: var(--pa-paper);
+  --pa-status-positive: var(--pa-ink);
+  --pa-status-pending: var(--pa-gold);
+  --pa-status-alert: var(--pa-burgundy);
+  --pa-status-neutral: var(--pa-ink-muted);
+  --pa-font-display: Georgia, "Times New Roman", serif;
+  --pa-font-body: "Aptos", "Segoe UI", Arial, sans-serif;
+  --pa-type-caption: 0.7rem;
+  --pa-type-body: 1rem;
+  --pa-type-display: clamp(3rem, 6.4vw, 6.6rem);
+  --pa-space-1: 0.35rem;
+  --pa-space-2: 0.65rem;
+  --pa-space-3: 1rem;
+  --pa-space-4: 1.5rem;
+  --pa-space-5: 2.25rem;
+  --pa-space-6: 3.5rem;
+  --pa-space-7: 5rem;
+  --pa-shadow-menu: 0 14px 28px rgb(41 37 37 / 8%);
+}
+
+.pinkant-logo {
+  position: relative;
+  display: inline-flex;
+  min-height: 2.6rem;
+  align-items: center;
+  color: var(--pa-ink);
+  isolation: isolate;
+}
+
+.pinkant-logo__wordmark {
+  position: relative;
+  z-index: 2;
+  display: inline-block;
+  font-family: var(--pa-font-display);
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0.075em;
+  line-height: 1;
+}
+
+.pinkant-logo__ant {
+  position: absolute;
+  z-index: 1;
+  top: -0.7rem;
+  left: 52%;
+  width: 3.9rem;
+  overflow: visible;
+  color: var(--pa-ink);
+  opacity: 0;
+  transform: translate(-0.4rem, 0.9rem) rotate(-8deg);
+  transform-origin: 50% 85%;
+  animation: pinkant-visit 18s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.pinkant-logo:hover .pinkant-logo__ant,
+.pinkant-logo:focus-within .pinkant-logo__ant {
+  animation: pinkant-short-visit 2.2s ease-in-out 1;
+}
+
+.pinkant-logo--compact .pinkant-logo__wordmark { font-size: 1.35rem; }
+.pinkant-logo--compact .pinkant-logo__ant { top: -0.55rem; width: 3rem; }
+.pinkant-logo--on-dark { color: var(--pa-paper); }
+.pinkant-logo--reduced-motion .pinkant-logo__ant { animation: none; opacity: 1; transform: none; }
+
+@keyframes pinkant-visit {
+  0%, 7%, 82%, 100% { opacity: 0; transform: translate(-0.4rem, 0.9rem) rotate(-8deg); }
+  12%, 17% { opacity: 1; transform: translate(0, 0.25rem) rotate(-2deg); }
+  31% { opacity: 1; transform: translate(1rem, 0.05rem) rotate(4deg); }
+  45%, 54% { opacity: 1; transform: translate(1.55rem, -0.05rem) rotate(-5deg); }
+  66% { opacity: 1; transform: translate(1.8rem, 0.05rem) rotate(7deg); }
+  75% { opacity: 1; transform: translate(1.2rem, 0.45rem) rotate(13deg); }
+}
+
+@keyframes pinkant-short-visit {
+  0%, 100% { opacity: 0; transform: translate(-0.4rem, 0.9rem) rotate(-8deg); }
+  20%, 72% { opacity: 1; transform: translate(1.2rem, 0.05rem) rotate(4deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .pinkant-logo__ant { opacity: 1; transform: none; }
+}
