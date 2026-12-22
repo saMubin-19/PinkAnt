@@ -18,13 +18,14 @@ Checkpoints 3A–3E cover PostgreSQL integration, authentication, catalog and se
 - Admin-only seller application review and product category management, with seller status history and audit events.
 - Authenticated customer cart retrieval and updates with server-priced totals and one active cart per currency.
 - Customer-owned shipping addresses, multi-seller checkout with server-calculated prices and seller shipping, inventory reservations, idempotency, and customer/seller order APIs.
+- Participant-scoped buyer/seller messaging over REST with durable history, pagination, and unread counts.
 - Project documentation and source-control ignore rules.
 
 The initial migration `c2d2a1f9e73b` was applied to `eCommerce_UIU`; the project verification record reports 27 application tables. The separate `eCommerce_UIU_restore_check` database is not used by the application. The application reads the root `.env`, rejects any database name other than `eCommerce_UIU`, and does not connect during module import.
 
 Public category and product catalog requests were previously verified against PostgreSQL. Live seller product creation remains a separate verification step. This checkpoint does not access the database.
 
-SSLCommerz integration/payment verification, messaging, reviews, and the Smart Shopping Assistant are not implemented. Cart operations do not reserve inventory; checkout revalidates current product prices and available stock before reserving. The health route checks PostgreSQL with `SELECT 1` and returns HTTP 503 with a generic response if the database is unavailable. The application and Alembic require PostgreSQL through Psycopg 3 and reject database names other than `eCommerce_UIU`; Alembic assigns `alembic_version` to `public` and sets the migration transaction's search path to `public`.
+SSLCommerz integration/payment verification, reviews, and the Smart Shopping Assistant are not implemented. Messaging currently uses REST; WebSocket push delivery and attachments are not implemented. Cart operations do not reserve inventory; checkout revalidates current product prices and available stock before reserving. The health route checks PostgreSQL with `SELECT 1` and returns HTTP 503 with a generic response if the database is unavailable. The application and Alembic require PostgreSQL through Psycopg 3 and reject database names other than `eCommerce_UIU`; Alembic assigns `alembic_version` to `public` and sets the migration transaction's search path to `public`.
 
 ## Requirements
 
@@ -292,6 +293,21 @@ Checkout and order endpoints require a bearer token. Customer routes require the
 Checkout uses current catalog prices and the selected `seller_shipping_methods` configuration (`base_fee + per_item_fee × quantity`) separately for each seller. It rejects mixed BDT/USD carts; it never converts currency. The checkout transaction locks the customer, active cart and items, products, sellers/categories, inventory in product UUID order, address, and selected shipping methods. It rechecks available stock immediately before incrementing `reserved_quantity`, writes one parent order, one suborder per seller, immutable item and address snapshots, one reservation per item, one initial payment attempt, and status events, then converts the cart and removes its items. The request-scoped SQLAlchemy transaction commits or rolls back the entire operation.
 
 `PINKANT_RESERVATION_TTL_MINUTES` configures reservation expiry and defaults to 20 minutes. A background worker checks once per minute and expires pending unpaid orders, releases reserved stock, and records status events; PostgreSQL row locks with `SKIP LOCKED` let multiple API workers share that work. Payment attempts are recorded as initiated; SSLCommerz is not called and an order is never marked paid by checkout. Seller fulfillment cannot advance until a future verified payment workflow marks the parent paid. Customer cancellation is limited to pending unpaid orders; refunds and post-payment cancellations are not implemented.
+
+## Buyer–seller messaging API
+
+Messaging requests require an authenticated account. Customers can start a conversation with an approved seller. The service reuses an existing open conversation for the same customer/seller pair, and a closed conversation does not block creating a new one. Sellers and customers can access only conversations in which their authenticated user is a participant; sellers also need a currently approved seller profile. Admin role alone does not bypass membership. Sender IDs and participant IDs are never accepted from request bodies.
+
+| Method | Path | Access and behavior |
+|---|---|---|
+| POST | `/conversations` | Customer starts or reuses an open conversation using a seller profile ID and subject. |
+| GET | `/conversations` | Lists only the caller's conversations with pagination and unread counts. |
+| GET | `/conversations/{conversation_id}` | Returns safe conversation metadata and the caller's read state. |
+| GET | `/conversations/{conversation_id}/messages` | Returns paginated message history in chronological order within each page. |
+| POST | `/conversations/{conversation_id}/messages` | Sends a 1–4,000 character text message as the authenticated participant. |
+| POST | `/conversations/{conversation_id}/read` | Updates the caller's `last_read_at`; unread counts use messages from other participants after that time. |
+
+Messages and membership reuse the existing `conversations`, `conversation_participants`, and `messages` tables. The service serializes conversation creation on the customer row to avoid duplicate open customer/seller threads. Message writes lock the conversation, reject closed threads, update timestamps, and rely on the existing composite sender-participant foreign key. Redacted message bodies are returned as `[message removed]`; no account email or phone data is exposed in messaging responses. No schema migration or dependency was added for this checkpoint.
 
 ## Authentication and catalog test coverage
 

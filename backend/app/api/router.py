@@ -12,6 +12,7 @@ from app.api.cart import router as cart_router
 from app.api.catalog import router as catalog_router
 from app.api.checkout import router as checkout_router
 from app.api.orders import router as orders_router
+from app.api.messaging import router as messaging_router
 from app.api.seller_products import router as seller_products_router
 from app.db.session import DatabaseConfigurationError, check_database_connection
 
@@ -23,6 +24,7 @@ api_router.include_router(auth_router)
 api_router.include_router(cart_router)
 api_router.include_router(checkout_router)
 api_router.include_router(orders_router)
+api_router.include_router(messaging_router)
 api_router.include_router(catalog_router)
 api_router.include_router(seller_products_router)
 
