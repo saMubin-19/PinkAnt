@@ -15,6 +15,7 @@ Checkpoints 3A–3E cover PostgreSQL integration, authentication, catalog and se
 - Database target protection for `eCommerce_UIU` and deterministic `public` schema targeting.
 - Argon2id password hashing, JWT access-token issuance and verification, database-backed role checks, customer registration/login, profile endpoints, and pending seller applications.
 - Public category/product browsing, full-text search, currency-aware filters, seller-owned product and image-metadata management, and inventory updates.
+- Customer frontend with a live marketplace homepage, server-filtered product catalog, category browsing, and product details with authenticated cart actions.
 - Admin-only seller application review and product category management, with seller status history and audit events.
 - Authenticated customer cart retrieval and updates with server-priced totals and one active cart per currency.
 - Customer-owned shipping addresses, multi-seller checkout with server-calculated prices and seller shipping, inventory reservations, idempotency, and customer/seller order APIs.
@@ -54,6 +55,20 @@ Authentication requires `PINKANT_JWT_SECRET_KEY` and optionally accepts `PINKANT
 
 Product image responses optionally use `PINKANT_PRODUCT_ASSET_BASE_URL`, a trusted absolute HTTP(S) base URL. Production configuration must use HTTPS. The schema stores image object keys and metadata; it does not upload or store binary image files. When the base URL is unset, catalog responses return `image_url: null`.
 
+The customer frontend uses only image URLs returned by the catalog API. The workspace contains no local product or lifestyle photography; missing or unavailable product images use a restrained PinkAnt typographic fallback. A dedicated campaign image should be supplied before a photography-led homepage hero is used.
+
+## Local development catalog seed
+
+From the repository root, activate the existing backend virtual environment and run:
+
+~~~powershell
+Set-Location backend
+.\.venv\Scripts\Activate.ps1
+python -m scripts.seed_dev_catalog --apply
+~~~
+
+The seed is restricted to `PINKANT_ENVIRONMENT=development`, a loopback PostgreSQL host, and the exact `eCommerce_UIU` database. It requires exactly one approved seller profile and the five requested active categories, then fills the catalog to eight named active products per category (40 total) through the existing product services in one transaction. It verifies the six designated existing products and leaves their rows and IDs untouched. Re-running it skips matching active products. It does not create accounts, categories, image metadata, or binary assets. The current backend stores image metadata and serves URLs from an externally hosted object key; no upload provider or local asset host is configured.
+
 ## Run the frontend
 
 ~~~powershell
@@ -62,7 +77,7 @@ npm.cmd install
 npm.cmd run dev
 ~~~
 
-The frontend currently renders an empty application root. This is intentional: customer or seller screens are not part of Checkpoint 1B.
+The frontend currently includes the public customer homepage, product catalog, category browsing, and product detail routes. Other customer and seller feature routes remain in their separate implementation checkpoints.
 
 To type-check and build the frontend:
 

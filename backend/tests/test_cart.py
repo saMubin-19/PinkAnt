@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import dialect
 from app.api.cart import get_my_carts
 from app.main import app
 from app.models.cart import Cart, CartItem
-from app.models.catalog import Category, Inventory, Product
+from app.models.catalog import Category, Inventory, Product, ProductImage
 from app.models.identity import SellerProfile, User
 from app.schemas.cart import CartItemAddRequest, CartItemQuantityRequest
 from app.services.carts import (
@@ -137,7 +137,11 @@ class CartReadTests(unittest.TestCase):
         usd_product.seller_id = seller.id
         usd_product.unit_price = Decimal("12.50")
         session = MagicMock()
-        session.scalars.return_value.all.return_value = [bdt_cart, usd_cart]
+        cart_result = MagicMock()
+        cart_result.all.return_value = [bdt_cart, usd_cart]
+        image_result = MagicMock()
+        image_result.all.return_value = []
+        session.scalars.side_effect = [cart_result, image_result]
         session.execute.return_value.all.return_value = [
             (bdt_item, bdt_product, category, seller, inventory),
             (usd_item, usd_product, category, seller, usd_inventory),
@@ -151,13 +155,15 @@ class CartReadTests(unittest.TestCase):
         self.assertEqual(result.carts[0].items[0].unit_price, Decimal("2400.00"))
         self.assertEqual(result.carts[0].items[0].line_total, Decimal("4800.00"))
         self.assertTrue(all(cart.items[0].is_available for cart in result.carts))
-        carts_query = session.scalars.call_args.args[0]
+        carts_query = session.scalars.call_args_list[0].args[0]
         self.assertIn("carts.user_id", str(carts_query))
         self.assertNotIn("sum", str(carts_query).lower())
 
     def test_empty_cart_read_does_not_create_a_cart(self) -> None:
         session = MagicMock()
-        session.scalars.return_value.all.return_value = []
+        cart_result = MagicMock()
+        cart_result.all.return_value = []
+        session.scalars.return_value = cart_result
 
         self.assertEqual(get_customer_carts(session, uuid4()).carts, [])
         session.execute.assert_not_called()
@@ -167,7 +173,11 @@ class CartReadTests(unittest.TestCase):
         user_id, cart, item, product, category, seller, inventory = cart_fixtures(stock=2, reserved=2)
         product.status = "archived"
         session = MagicMock()
-        session.scalars.return_value.all.return_value = [cart]
+        cart_result = MagicMock()
+        cart_result.all.return_value = [cart]
+        image_result = MagicMock()
+        image_result.all.return_value = []
+        session.scalars.side_effect = [cart_result, image_result]
         session.execute.return_value.all.return_value = [
             (item, product, category, seller, inventory)
         ]
@@ -177,6 +187,38 @@ class CartReadTests(unittest.TestCase):
         self.assertFalse(result_item.is_available)
         self.assertEqual(result_item.available_quantity, 0)
         self.assertEqual(result_item.line_total, Decimal("4800.00"))
+
+    def test_cart_read_includes_public_seller_and_configured_product_image_urls(self) -> None:
+        user_id, cart, item, product, category, seller, inventory = cart_fixtures()
+        image = ProductImage(
+            id=uuid4(),
+            product_id=product.id,
+            storage_key="fashion/linen-shirt.webp",
+            alt_text="Linen shirt front",
+            sort_order=0,
+            is_primary=True,
+            created_at=NOW,
+        )
+        session = MagicMock()
+        cart_result = MagicMock()
+        cart_result.all.return_value = [cart]
+        image_result = MagicMock()
+        image_result.all.return_value = [image]
+        session.scalars.side_effect = [cart_result, image_result]
+        session.execute.return_value.all.return_value = [
+            (item, product, category, seller, inventory)
+        ]
+
+        result = get_customer_carts(
+            session,
+            user_id,
+            asset_base_url="https://assets.pinkant.example/products",
+        )
+
+        read_item = result.carts[0].items[0]
+        self.assertEqual(read_item.seller_public_name, "Textile House")
+        self.assertEqual(read_item.images[0].image_url, "https://assets.pinkant.example/products/fashion/linen-shirt.webp")
+        self.assertEqual(read_item.images[0].alt_text, "Linen shirt front")
 
 
 class CartMutationTests(unittest.TestCase):
@@ -322,7 +364,13 @@ class CartRouteTests(unittest.TestCase):
         with patch("app.api.cart.get_customer_carts", return_value=expected) as read:
             response = get_my_carts("USD", user, session)
         self.assertIs(response, expected)
-        read.assert_called_once_with(session, user.id, currency="USD")
+        from app.core.config import get_settings
+        read.assert_called_once_with(
+            session,
+            user.id,
+            currency="USD",
+            asset_base_url=get_settings().product_asset_base_url,
+        )
 
 
 if __name__ == "__main__":

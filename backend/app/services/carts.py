@@ -9,9 +9,11 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.orm import Session
 
 from app.models.cart import Cart, CartItem
-from app.models.catalog import Category, Inventory, Product
+from app.models.catalog import Category, Inventory, Product, ProductImage
 from app.models.identity import SellerProfile
 from app.schemas.cart import CartCollectionRead, CartItemRead, CartRead, Currency
+from app.schemas.catalog import ProductImageRead
+from app.services.catalog import product_image_url
 
 
 class CartResourceNotFoundError(LookupError):
@@ -31,6 +33,7 @@ def get_customer_carts(
     user_id: UUID,
     *,
     currency: Currency | None = None,
+    asset_base_url: str | None = None,
 ) -> CartCollectionRead:
     statement = select(Cart).where(
         Cart.user_id == user_id,
@@ -55,6 +58,25 @@ def get_customer_carts(
         .order_by(CartItem.created_at.asc(), CartItem.id.asc())
     ).all()
 
+    images_by_product: dict[UUID, list[ProductImageRead]] = {}
+    if rows:
+        product_ids = list(dict.fromkeys(product.id for _, product, _, _, _ in rows))
+        images = session.scalars(
+            select(ProductImage)
+            .where(ProductImage.product_id.in_(product_ids))
+            .order_by(ProductImage.product_id, ProductImage.sort_order, ProductImage.id)
+        ).all()
+        for image in images:
+            images_by_product.setdefault(image.product_id, []).append(
+                ProductImageRead(
+                    id=image.id,
+                    image_url=product_image_url(image.storage_key, asset_base_url),
+                    alt_text=image.alt_text,
+                    sort_order=image.sort_order,
+                    is_primary=image.is_primary,
+                )
+            )
+
     items_by_cart: dict[UUID, list[CartItemRead]] = {cart_id: [] for cart_id in cart_ids}
     subtotals: dict[UUID, Decimal] = {cart_id: Decimal("0.00") for cart_id in cart_ids}
     for item, product, category, seller, inventory in rows:
@@ -77,6 +99,8 @@ def get_customer_carts(
                 product_id=product.id,
                 product_name=product.name,
                 sku=product.sku,
+                seller_public_name=seller.public_name,
+                images=images_by_product.get(product.id, []),
                 currency=product.currency,
                 quantity=item.quantity,
                 unit_price=product.unit_price,

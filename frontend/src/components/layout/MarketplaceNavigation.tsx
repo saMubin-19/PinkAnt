@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../../features/auth/AuthContext";
+import { getCustomerCarts, CART_UPDATED_EVENT } from "../../features/cart/cartApi";
 import { PinkAntLogo } from "../brand/PinkAntLogo";
 
 const navigationItems = [
@@ -9,13 +10,55 @@ const navigationItems = [
 ];
 
 export function MarketplaceNavigation() {
-  const { user, logout } = useAuth();
+  const { user, accessToken, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [cartItemCount, setCartItemCount] = useState<number | null>(null);
 
-  useEffect(() => setMenuOpen(false), [location.pathname, location.search]);
+  const isCustomer = Boolean(accessToken && user?.roles.includes("customer"));
+  const cartLinkLabel = cartItemCount === null
+    ? "Shopping cart"
+    : `Shopping cart, ${cartItemCount} ${cartItemCount === 1 ? "item" : "items"}`;
+
+  useEffect(() => {
+    if (!isCustomer || !accessToken) {
+      setCartItemCount(null);
+      return;
+    }
+
+    let controller: AbortController | null = null;
+    const refreshCartCount = () => {
+      controller?.abort();
+      const requestController = new AbortController();
+      controller = requestController;
+      void getCustomerCarts(accessToken, requestController.signal)
+        .then(({ carts }) => {
+          if (!requestController.signal.aborted) {
+            setCartItemCount(carts.reduce(
+              (total, cart) => total + cart.items.reduce((cartTotal, item) => cartTotal + item.quantity, 0),
+              0,
+            ));
+          }
+        })
+        .catch(() => {
+          if (!requestController.signal.aborted) setCartItemCount(null);
+        });
+    };
+
+    refreshCartCount();
+    window.addEventListener(CART_UPDATED_EVENT, refreshCartCount);
+    return () => {
+      controller?.abort();
+      window.removeEventListener(CART_UPDATED_EVENT, refreshCartCount);
+    };
+  }, [accessToken, isCustomer]);
+
+  useEffect(() => {
+    setMenuOpen(false);
+    setQuery(new URLSearchParams(location.search).get("q") ?? "");
+  }, [location.pathname, location.search]);
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -57,7 +100,13 @@ export function MarketplaceNavigation() {
           <Link className="market-link" to={user ? "/profile" : "/login"}>
             {user ? "Account" : "Sign in"}
           </Link>
-          <Link className="market-cart-link" to="/cart">Cart</Link>
+          <Link
+            className="market-cart-link"
+            to="/cart"
+            aria-label={cartLinkLabel}
+          >
+            Cart {cartItemCount !== null && <span className="market-cart-count" aria-hidden="true">{cartItemCount}</span>}
+          </Link>
           {user && <button className="market-signout" type="button" onClick={logout}>Sign out</button>}
         </div>
         <button
@@ -78,7 +127,12 @@ export function MarketplaceNavigation() {
       >
           {navigationItems.map((item) => <NavLink key={item.to} to={item.to}>{item.label}</NavLink>)}
           <Link to={user ? "/profile" : "/login"}>{user ? "My account" : "Sign in"}</Link>
-          <Link to="/cart">Shopping cart</Link>
+          <Link
+            to="/cart"
+            aria-label={cartLinkLabel}
+          >
+            Shopping cart {cartItemCount !== null && <span className="market-cart-count" aria-hidden="true">{cartItemCount}</span>}
+          </Link>
           {user && <button className="market-mobile-signout" type="button" onClick={logout}>Sign out</button>}
           <form className="market-search market-search--mobile" role="search" onSubmit={submitSearch}>
             <label className="sr-only" htmlFor="mobile-market-search-input">Search products</label>

@@ -19,6 +19,10 @@
   --pa-burgundy: #783f4b;
   --pa-gold: #b59a78;
   --pa-gold-wash: rgb(181 154 120 / 10%);
+  --pa-footer: #30251f;
+  --pa-footer-ink: #ffffff;
+  --pa-footer-muted: #ffffff;
+  --pa-footer-rule: rgb(255 255 255 / 24%);
   --pa-seller-wash: rgb(181 154 120 / 7%);
   --pa-admin-wash: rgb(120 63 75 / 5%);
   --pa-border: rgb(41 37 37 / 12%);
@@ -38,8 +42,14 @@
   --pa-status-neutral: var(--pa-ink-muted);
   --pa-font-display: Georgia, "Times New Roman", serif;
   --pa-font-body: "Aptos", "Segoe UI", Arial, sans-serif;
-  --pa-type-caption: 0.7rem;
+  --pa-type-caption: 0.875rem;
+  --pa-type-small: 0.875rem;
+  --pa-type-ui: 0.9375rem;
   --pa-type-body: 1rem;
+  --pa-type-body-large: 1.0625rem;
+  --pa-type-button: 0.9rem;
+  --pa-type-product-title: clamp(1.3125rem, 1.5vw, 1.4375rem);
+  --pa-type-section: clamp(2rem, 3vw, 2.5rem);
   --pa-type-display: clamp(3rem, 6.4vw, 6.6rem);
   --pa-space-1: 0.35rem;
   --pa-space-2: 0.65rem;

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_roles
+from app.core.config import get_settings
 from app.db.session import get_db_session
 from app.models.identity import User
 from app.schemas.cart import (
@@ -44,7 +45,11 @@ def _read_mutated_cart(
     user_id: UUID,
     cart_id: UUID,
 ) -> CartRead:
-    collection = get_customer_carts(session, user_id)
+    collection = get_customer_carts(
+        session,
+        user_id,
+        asset_base_url=get_settings().product_asset_base_url,
+    )
     for cart in collection.carts:
         if cart.id == cart_id:
             return cart
@@ -61,7 +66,12 @@ def get_my_carts(
     session: Session = Depends(get_db_session),
 ) -> CartCollectionRead:
     """Return this customer's existing active carts, separately by currency."""
-    return get_customer_carts(session, current_user.id, currency=currency)
+    return get_customer_carts(
+        session,
+        current_user.id,
+        currency=currency,
+        asset_base_url=get_settings().product_asset_base_url,
+    )
 
 
 @router.post("/items", response_model=CartRead)
@@ -122,4 +132,9 @@ def delete_my_cart(
 ) -> CartCollectionRead:
     """Clear one currency cart, or both active carts when currency is omitted."""
     clear_customer_carts(session, current_user.id, currency=currency)
-    return get_customer_carts(session, current_user.id, currency=currency)
+    return get_customer_carts(
+        session,
+        current_user.id,
+        currency=currency,
+        asset_base_url=get_settings().product_asset_base_url,
+    )

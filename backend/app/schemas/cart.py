@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.catalog import ProductImageRead
+
 Currency = Literal["BDT", "USD"]
 MAX_CART_QUANTITY = 2_147_483_647
 
@@ -29,6 +31,8 @@ class CartItemRead(BaseModel):
     product_id: UUID
     product_name: str
     sku: str
+    seller_public_name: str
+    images: list[ProductImageRead]
     currency: Currency
     quantity: int
     unit_price: Decimal

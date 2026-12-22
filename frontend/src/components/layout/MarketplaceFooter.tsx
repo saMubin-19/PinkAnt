@@ -10,7 +10,7 @@ export function MarketplaceFooter() {
     <footer className="market-footer">
       <div className="market-footer__main content-width">
         <section className="market-footer__brand" aria-labelledby="footer-brand-title">
-          <Link to="/" aria-label="PinkAnt home"><PinkAntLogo compact /></Link>
+          <Link to="/" aria-label="PinkAnt home"><PinkAntLogo compact tone="dark" /></Link>
           <h2 id="footer-brand-title" className="sr-only">About PinkAnt</h2>
           <p>A considered place to discover useful finds from independent sellers.</p>
         </section>
