@@ -30,7 +30,7 @@ class CheckoutSubmitRequest(CheckoutPreviewRequest):
 
 
 class FulfillmentUpdateRequest(StrictRequest):
-    status: Literal["shipped", "delivered"]
+    status: Literal["processing", "shipped", "delivered"]
     carrier: str | None = Field(default=None, min_length=1, max_length=100)
     tracking_number: str | None = Field(default=None, min_length=1, max_length=160)
 

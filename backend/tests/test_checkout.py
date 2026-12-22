@@ -22,7 +22,11 @@ from app.models.orders import (
     SellerOrder,
 )
 from app.models.payments import PaymentAttempt
-from app.schemas.orders import CheckoutPreviewRequest, ShippingSelection
+from app.schemas.orders import (
+    CheckoutPreviewRequest,
+    FulfillmentUpdateRequest,
+    ShippingSelection,
+)
 from app.services.checkout import (
     CheckoutConflictError,
     OrderResourceNotFoundError,
@@ -511,6 +515,79 @@ class OrderOwnershipAndLifecycleTests(unittest.TestCase):
                 session, seller_order.seller_id, seller_order.id, uuid4(),
                 new_status="shipped", carrier="Courier", tracking_number="PK-1",
             )
+
+    def test_unpaid_unfulfilled_seller_order_cannot_start_processing(self) -> None:
+        seller_order = SellerOrder(
+            id=uuid4(), order_id=uuid4(), seller_id=uuid4(),
+            fulfillment_status="unfulfilled",
+        )
+        order = CustomerOrder(id=seller_order.order_id, payment_status="pending")
+        session = MagicMock()
+        session.scalar.side_effect = [seller_order, order, seller_order]
+        with self.assertRaisesRegex(OrderTransitionError, "payment is verified"):
+            update_seller_fulfillment(
+                session, seller_order.seller_id, seller_order.id, uuid4(),
+                new_status="processing",
+            )
+        self.assertEqual(seller_order.fulfillment_status, "unfulfilled")
+        session.add.assert_not_called()
+
+    def test_fulfillment_request_accepts_processing_as_the_start_transition(self) -> None:
+        self.assertEqual(FulfillmentUpdateRequest(status="processing").status, "processing")
+        self.assertEqual(FulfillmentUpdateRequest(status="shipped").status, "shipped")
+
+    def test_paid_unfulfilled_seller_order_can_start_processing_and_records_events(self) -> None:
+        seller_id, order_id, seller_order_id, actor_id = [uuid4() for _ in range(4)]
+        seller_order = SellerOrder(
+            id=seller_order_id, order_id=order_id, seller_id=seller_id,
+            currency="BDT", fulfillment_status="unfulfilled",
+        )
+        parent = CustomerOrder(
+            id=order_id, payment_status="paid", fulfillment_status="not_started",
+        )
+        session = MagicMock()
+        session.scalar.side_effect = [seller_order, parent, seller_order]
+        session.scalars.return_value = result([seller_order])
+        session.get.return_value = None
+        with patch("app.services.checkout._seller_order_read", return_value="processing"):
+            response = update_seller_fulfillment(
+                session, seller_id, seller_order_id, actor_id, new_status="processing"
+            )
+        self.assertEqual(response, "processing")
+        self.assertEqual(seller_order.fulfillment_status, "processing")
+        self.assertEqual(parent.fulfillment_status, "in_progress")
+        events = [call.args[0] for call in session.add.call_args_list]
+        self.assertTrue(any(
+            isinstance(event, OrderStatusEvent)
+            and event.seller_order_id == seller_order_id
+            and event.previous_status == "unfulfilled"
+            and event.new_status == "processing"
+            and event.changed_by_user_id == actor_id
+            for event in events
+        ))
+        self.assertTrue(any(
+            isinstance(event, OrderStatusEvent)
+            and event.customer_order_id == order_id
+            and event.previous_status == "not_started"
+            and event.new_status == "in_progress"
+            for event in events
+        ))
+
+    def test_unfulfilled_seller_order_cannot_skip_processing(self) -> None:
+        seller_order = SellerOrder(
+            id=uuid4(), order_id=uuid4(), seller_id=uuid4(),
+            fulfillment_status="unfulfilled",
+        )
+        order = CustomerOrder(id=seller_order.order_id, payment_status="paid")
+        session = MagicMock()
+        session.scalar.side_effect = [seller_order, order, seller_order]
+        with self.assertRaisesRegex(OrderTransitionError, "transition is not allowed"):
+            update_seller_fulfillment(
+                session, seller_order.seller_id, seller_order.id, uuid4(),
+                new_status="shipped", carrier="Courier", tracking_number="PK-1",
+            )
+        self.assertEqual(seller_order.fulfillment_status, "unfulfilled")
+        session.add.assert_not_called()
 
     def test_seller_fulfillment_requires_carrier_and_tracking(self) -> None:
         seller_order = SellerOrder(id=uuid4(), order_id=uuid4(), seller_id=uuid4(), fulfillment_status="processing")

@@ -1,6 +1,6 @@
 """Authentication and account-profile API routes."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -9,6 +9,7 @@ from app.api.dependencies import (
     require_roles,
 )
 from app.core.config import get_settings
+from app.core.rate_limit import LoginRateLimiter
 from app.core.security import JWTConfigurationError, create_access_token
 from app.db.session import get_db_session
 from app.models.identity import User
@@ -34,6 +35,7 @@ from app.services.auth import (
 )
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+_login_rate_limiter = LoginRateLimiter()
 
 
 def _user_response(session: Session, user: User) -> UserResponse:
@@ -68,12 +70,23 @@ def register(
     return _user_response(session, user)
 
 
-@router.post("/login", response_model=LoginResponse)
+@router.post(
+    "/login",
+    response_model=LoginResponse,
+    responses={429: {"description": "Too many login attempts."}},
+)
 def login(
     request: LoginRequest,
+    http_request: Request,
     session: Session = Depends(get_db_session),
 ) -> LoginResponse:
     """Authenticate a user and issue a short-lived signed access token."""
+    client_ip = http_request.client.host if http_request.client is not None else "unknown"
+    if not _login_rate_limiter.check_and_record(client_ip):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts. Try again later.",
+        )
     try:
         user = authenticate_user(session, request.email, request.password)
     except InvalidCredentialsError:

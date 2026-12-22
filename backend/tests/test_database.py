@@ -42,7 +42,7 @@ class DatabaseInfrastructureTests(unittest.TestCase):
         self.assertNotIn("do-not-leak", str(raised.exception))
         self.assertNotIn("test-user", str(raised.exception))
 
-    def test_engine_is_reused_and_uses_a_bounded_pre_ping_pool(self) -> None:
+    def test_engine_is_reused_with_bounded_pool_and_public_search_path(self) -> None:
         fake_engine = object()
         url = "postgresql+psycopg://test-user@localhost:5432/eCommerce_UIU"
         with (
@@ -59,7 +59,10 @@ class DatabaseInfrastructureTests(unittest.TestCase):
             max_overflow=10,
             pool_timeout=30,
             pool_recycle=1800,
-            connect_args={"connect_timeout": 5},
+            connect_args={
+                "connect_timeout": 5,
+                "options": "-c search_path=public",
+            },
         )
 
     def test_engine_creation_failure_is_sanitized(self) -> None:

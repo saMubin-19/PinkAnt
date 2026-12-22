@@ -122,7 +122,7 @@ Example registration request shape (replace the placeholders with the user's own
 
 Login uses the same email and password fields. Send the returned token in the `Authorization` header for `/auth/me` and seller application requests. Access tokens expire after the configured interval; this checkpoint does not issue refresh tokens or implement token revocation.
 
-Use HTTPS for all production authentication traffic; CORS is not transport encryption. TLS must be configured at the backend host or its trusted reverse proxy. Request rate limiting, email verification, password reset, logout/revocation, and refresh-token lifecycle are future work.
+Use HTTPS for all production authentication traffic; CORS is not transport encryption. TLS must be configured at the backend host or its trusted reverse proxy. Login limits attempts to 20 per client IP in a 60-second sliding window using an in-memory, per-process limiter with a bounded bucket map. It removes expired buckets first, then evicts the least recently used bucket if the map is still full; heavy unique-IP churn can therefore weaken older per-IP history. It uses the request's connection peer address and does not trust client-supplied forwarded-IP headers; deployments behind a reverse proxy must configure trusted proxy handling so the API receives the verified client address. Multi-worker or multi-replica production deployments need a shared limiter or trusted gateway protection; this in-memory limiter is not sufficient as the sole production control. Email verification, password reset, logout/revocation, and refresh-token lifecycle are future work.
 
 ### One-time initial admin provisioning
 

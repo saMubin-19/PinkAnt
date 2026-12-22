@@ -946,7 +946,11 @@ def update_seller_fulfillment(
         raise OrderResourceNotFoundError("Seller order was not found.")
     if order.payment_status != "paid":
         raise OrderTransitionError("Seller fulfillment is unavailable until payment is verified.")
-    allowed = {"processing": "shipped", "shipped": "delivered"}
+    allowed = {
+        "unfulfilled": "processing",
+        "processing": "shipped",
+        "shipped": "delivered",
+    }
     old_status = seller_order.fulfillment_status
     if allowed.get(old_status) != new_status:
         raise OrderTransitionError("Seller order fulfillment transition is not allowed.")

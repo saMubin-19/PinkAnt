@@ -44,7 +44,10 @@ def get_engine() -> Engine:
             max_overflow=10,
             pool_timeout=30,
             pool_recycle=1800,
-            connect_args={"connect_timeout": 5},
+            connect_args={
+                "connect_timeout": 5,
+                "options": "-c search_path=public",
+            },
         )
     except Exception:
         raise DatabaseConfigurationError(

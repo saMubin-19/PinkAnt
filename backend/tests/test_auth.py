@@ -1,7 +1,9 @@
 """Database-independent tests for authentication and authorization behavior."""
 
 from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
 import unittest
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import SecretStr, ValidationError
 
 from app.api.auth import get_my_profile, login, patch_my_profile, register
+from app.core.rate_limit import LoginRateLimiter
 from app.api.dependencies import (
     get_current_role_codes,
     get_current_user,
@@ -73,6 +76,13 @@ def test_settings() -> MagicMock:
     settings.jwt_secret_key = SecretStr("t" * 48)
     settings.access_token_expire_minutes = 15
     return settings
+
+
+def request_stub(client_ip: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        client=SimpleNamespace(host=client_ip),
+        headers={"x-forwarded-for": "198.51.100.200"},
+    )
 
 
 class PasswordAndTokenTests(unittest.TestCase):
@@ -386,6 +396,7 @@ class AuthenticationRouteTests(unittest.TestCase):
         paths = app.openapi()["paths"]
         self.assertIn("post", paths["/api/v1/auth/register"])
         self.assertIn("post", paths["/api/v1/auth/login"])
+        self.assertIn("429", paths["/api/v1/auth/login"]["post"]["responses"])
         self.assertIn("get", paths["/api/v1/auth/me"])
         self.assertIn("patch", paths["/api/v1/auth/me"])
         self.assertIn("post", paths["/api/v1/auth/register-seller"])
@@ -426,14 +437,20 @@ class AuthenticationRouteTests(unittest.TestCase):
         user = make_user()
         session = MagicMock()
         settings = test_settings()
+        http_request = request_stub("192.0.2.10")
         with (
             patch("app.api.auth.authenticate_user", return_value=user),
             patch("app.api.auth.get_settings", return_value=settings),
             patch("app.api.auth.create_access_token", return_value="signed-access-token"),
             patch("app.api.auth.get_user_role_codes", return_value=["customer"]),
+            patch(
+                "app.api.auth._login_rate_limiter.check_and_record",
+                return_value=True,
+            ) as check_limit,
         ):
             response = login(
                 LoginRequest(email=user.email, password="correct password value"),
+                http_request,
                 session,
             )
 
@@ -441,6 +458,21 @@ class AuthenticationRouteTests(unittest.TestCase):
         self.assertEqual(response.token_type, "bearer")
         self.assertEqual(response.expires_in, 900)
         self.assertEqual(response.user.roles, ["customer"])
+        check_limit.assert_called_once_with("192.0.2.10")
+
+    def test_login_rate_limit_returns_generic_429_before_password_verification(self) -> None:
+        request = LoginRequest(email="buyer@example.com", password="wrong password")
+        http_request = request_stub("192.0.2.11")
+        with (
+            patch("app.api.auth._login_rate_limiter.check_and_record", return_value=False),
+            patch("app.api.auth.authenticate_user") as authenticate,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                login(request, http_request, MagicMock())
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertEqual(raised.exception.detail, "Too many login attempts. Try again later.")
+        self.assertNotIn(request.email, raised.exception.detail)
+        authenticate.assert_not_called()
 
     def test_login_fails_closed_when_signing_secret_is_missing(self) -> None:
         user = make_user()
@@ -455,6 +487,7 @@ class AuthenticationRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 login(
                     LoginRequest(email=user.email, password="correct password value"),
+                    request_stub("192.0.2.12"),
                     session,
                 )
 
@@ -463,6 +496,113 @@ class AuthenticationRouteTests(unittest.TestCase):
             raised.exception.detail,
             "Authentication service is not configured.",
         )
+
+
+class LoginRateLimiterTests(unittest.TestCase):
+    def test_default_policy_is_twenty_attempts_per_ip_per_minute(self) -> None:
+        limiter = LoginRateLimiter()
+        for _ in range(20):
+            self.assertTrue(limiter.check_and_record("192.0.2.1"))
+        self.assertFalse(limiter.check_and_record("192.0.2.1"))
+
+    def test_per_ip_attempt_limit_is_enforced(self) -> None:
+        limiter = LoginRateLimiter(ip_limit=2, ip_window_seconds=60)
+        self.assertTrue(limiter.check_and_record("192.0.2.1"))
+        self.assertTrue(limiter.check_and_record("192.0.2.1"))
+        self.assertFalse(limiter.check_and_record("192.0.2.1"))
+
+    def test_expired_attempts_allow_login_again(self) -> None:
+        now = [100.0]
+        limiter = LoginRateLimiter(
+            ip_limit=1,
+            ip_window_seconds=60,
+            clock=lambda: now[0],
+        )
+        self.assertTrue(limiter.check_and_record("192.0.2.1"))
+        self.assertFalse(limiter.check_and_record("192.0.2.1"))
+        now[0] += 61
+        self.assertTrue(limiter.check_and_record("192.0.2.1"))
+
+    def test_expired_buckets_are_cleaned_when_capacity_is_reached(self) -> None:
+        now = [100.0]
+        limiter = LoginRateLimiter(
+            ip_limit=2,
+            ip_window_seconds=60,
+            max_tracked_keys=2,
+            clock=lambda: now[0],
+        )
+        self.assertTrue(limiter.check_and_record("192.0.2.1"))
+        self.assertTrue(limiter.check_and_record("192.0.2.2"))
+        now[0] += 61
+
+        self.assertTrue(limiter.check_and_record("192.0.2.3"))
+        self.assertEqual(len(limiter._by_ip), 1)
+        self.assertIn(limiter._key("192.0.2.3"), limiter._by_ip)
+
+    def test_full_bucket_map_evicts_lru_bucket_for_new_ip(self) -> None:
+        limiter = LoginRateLimiter(ip_limit=2, max_tracked_keys=2)
+        self.assertTrue(limiter.check_and_record("192.0.2.1"))
+        self.assertTrue(limiter.check_and_record("192.0.2.2"))
+
+        self.assertTrue(limiter.check_and_record("192.0.2.3"))
+        self.assertEqual(len(limiter._by_ip), 2)
+        self.assertNotIn(limiter._key("192.0.2.1"), limiter._by_ip)
+        self.assertTrue(limiter.check_and_record("192.0.2.1"))
+
+    def test_concurrent_attempts_never_exceed_ip_limit(self) -> None:
+        limiter = LoginRateLimiter(ip_limit=20, max_tracked_keys=10)
+        with ThreadPoolExecutor(max_workers=16) as executor:
+            results = list(
+                executor.map(
+                    limiter.check_and_record,
+                    ["192.0.2.1"] * 100,
+                )
+            )
+
+        self.assertEqual(sum(results), 20)
+
+    def test_one_ip_limit_does_not_block_same_account_from_another_ip(self) -> None:
+        limiter = LoginRateLimiter(ip_limit=2)
+        self.assertTrue(limiter.check_and_record("192.0.2.1"))
+        self.assertTrue(limiter.check_and_record("192.0.2.1"))
+        self.assertFalse(limiter.check_and_record("192.0.2.1"))
+        self.assertTrue(limiter.check_and_record("192.0.2.2"))
+
+
+class LoginRateLimitRouteTests(unittest.TestCase):
+    def test_repeated_failures_from_one_ip_return_429_but_other_ip_can_login(self) -> None:
+        user = make_user()
+        limiter = LoginRateLimiter(ip_limit=2)
+        login_request = LoginRequest(email=user.email, password="some password")
+        session = MagicMock()
+        settings = test_settings()
+        with (
+            patch("app.api.auth._login_rate_limiter", limiter),
+            patch(
+                "app.api.auth.authenticate_user",
+                side_effect=[
+                    InvalidCredentialsError("invalid"),
+                    InvalidCredentialsError("invalid"),
+                    user,
+                ],
+            ) as authenticate,
+            patch("app.api.auth.get_settings", return_value=settings),
+            patch("app.api.auth.create_access_token", return_value="signed-access-token"),
+            patch("app.api.auth.get_user_role_codes", return_value=["customer"]),
+        ):
+            for _ in range(2):
+                with self.assertRaises(HTTPException) as failed:
+                    login(login_request, request_stub("192.0.2.10"), session)
+                self.assertEqual(failed.exception.status_code, 401)
+
+            with self.assertRaises(HTTPException) as limited:
+                login(login_request, request_stub("192.0.2.10"), session)
+            self.assertEqual(limited.exception.status_code, 429)
+
+            response = login(login_request, request_stub("192.0.2.11"), session)
+
+        self.assertEqual(response.access_token, "signed-access-token")
+        self.assertEqual(authenticate.call_count, 3)
 
 
 if __name__ == "__main__":
