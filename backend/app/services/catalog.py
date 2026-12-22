@@ -62,10 +62,12 @@ def _public_product_conditions(
     *,
     query: str | None,
     category_id: UUID | None,
+    category_ids: tuple[UUID, ...] | None,
     currency: str | None,
     min_price: Decimal | None,
     max_price: Decimal | None,
     min_rating: Decimal | None,
+    in_stock_only: bool,
 ) -> tuple[list[Any], Any | None, str | None]:
     conditions: list[Any] = [
         Product.status == "active",
@@ -84,6 +86,8 @@ def _public_product_conditions(
         conditions.append(Product.search_document.op("@@")(tsquery))
     if category_id is not None:
         conditions.append(Product.category_id == category_id)
+    elif category_ids:
+        conditions.append(Product.category_id.in_(category_ids))
     if currency is not None:
         conditions.append(Product.currency == currency)
     if min_price is not None:
@@ -92,6 +96,8 @@ def _public_product_conditions(
         conditions.append(Product.unit_price <= max_price)
     if min_rating is not None:
         conditions.append(Product.rating_average >= min_rating)
+    if in_stock_only:
+        conditions.append(Inventory.stock_on_hand > Inventory.reserved_quantity)
     return conditions, tsquery, normalized_query
 
 
@@ -163,10 +169,12 @@ def list_public_products(
     *,
     query: str | None = None,
     category_id: UUID | None = None,
+    category_ids: Iterable[UUID] | None = None,
     currency: str | None = None,
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
     min_rating: Decimal | None = None,
+    in_stock_only: bool = False,
     sort: ProductSort = "newest",
     page: int = 1,
     page_size: int = 24,
@@ -177,6 +185,13 @@ def list_public_products(
         raise CatalogValidationError("Page must be positive and page_size must be between 1 and 100.")
     if currency not in {None, "BDT", "USD"}:
         raise CatalogValidationError("Currency must be BDT or USD.")
+    normalized_category_ids = (
+        tuple(dict.fromkeys(category_ids)) if category_ids is not None else None
+    )
+    if category_id is not None and normalized_category_ids:
+        raise CatalogValidationError("Use either category_id or category_ids, not both.")
+    if normalized_category_ids is not None and len(normalized_category_ids) > 50:
+        raise CatalogValidationError("At most 50 category filters may be selected.")
     if sort not in {"relevance", "price_asc", "price_desc", "rating", "newest"}:
         raise CatalogValidationError("Unsupported product sort order.")
     if sort == "relevance" and not query:
@@ -199,10 +214,12 @@ def list_public_products(
     conditions, tsquery, normalized_query = _public_product_conditions(
         query=query,
         category_id=category_id,
+        category_ids=normalized_category_ids,
         currency=currency,
         min_price=min_price,
         max_price=max_price,
         min_rating=min_rating,
+        in_stock_only=in_stock_only,
     )
     count_statement = (
         select(func.count(Product.id))
